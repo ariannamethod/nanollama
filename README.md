@@ -392,7 +392,7 @@ Started from [karpathy/nanochat](https://github.com/karpathy/nanochat). Karpathy
 
 ## License
 
-GPLv3. See [LICENSE](LICENSE).
+AGPLv3. See [LICENSE](LICENSE).
 
 ---
 
