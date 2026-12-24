@@ -4,10 +4,15 @@ Adapted from nanochat with support for personality data injection.
 """
 
 import os
+import re
 import torch
 import numpy as np
 from typing import Optional, Tuple, Iterator, List
 from nanollama.common import print0
+
+
+# Split names are fields in both val_0000.bin and <corpus>_val_0000.bin.
+_HELD_OUT = re.compile(r"(?:^|[_.-])(?:val|valid|validation|test|eval)(?=[_.-]|$)", re.I)
 
 
 class DistributedDataLoader:
@@ -54,12 +59,12 @@ class DistributedDataLoader:
         self.personality_dir = personality_dir
         self.personality_ratio = personality_ratio
         
-        # Find all data shards
+        # Filter before shuffling so all ranks see the same training pool.
         self.shard_files = self._find_shards(data_dir)
         self.num_shards = len(self.shard_files)
         
         if self.num_shards == 0:
-            raise ValueError(f"No data shards found in {data_dir}")
+            raise ValueError(f"No training shards found in {data_dir}")
         
         print0(f"Found {self.num_shards} data shards")
 
@@ -73,6 +78,8 @@ class DistributedDataLoader:
         self.personality_shards = []
         if personality_dir and personality_ratio > 0:
             self.personality_shards = self._find_shards(personality_dir)
+            if not self.personality_shards:
+                raise ValueError(f"No training shards found in {personality_dir}")
             print0(f"Found {len(self.personality_shards)} personality shards")
         
         # State
@@ -84,14 +91,21 @@ class DistributedDataLoader:
         self._load_shard(self.rank % self.num_shards)
     
     def _find_shards(self, directory: str) -> List[str]:
-        """Find all .bin shard files in a directory."""
-        if not os.path.exists(directory):
+        """Keep training files, including legacy shard_*.bin and merged symlinks."""
+        if not os.path.isdir(directory):
             return []
-        
+
         shards = []
-        for f in sorted(os.listdir(directory)):
-            if f.endswith('.bin'):
-                shards.append(os.path.join(directory, f))
+        for name in sorted(os.listdir(directory)):
+            if not name.endswith(".bin") or _HELD_OUT.search(name):
+                continue
+            path = os.path.join(directory, name)
+            if not os.path.isfile(path):
+                continue
+            # A merged corpus can give a validation shard a different name.
+            if os.path.islink(path) and _HELD_OUT.search(os.path.basename(os.path.realpath(path))):
+                continue
+            shards.append(path)
         return shards
     
     def _load_shard(self, shard_idx: int):
