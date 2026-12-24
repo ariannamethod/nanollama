@@ -92,6 +92,29 @@ def get_lr_schedule(step, warmup_iters, max_iters, max_lr, min_lr_ratio=0.0):
 def main():
     args = parse_args()
     
+    # Validate training data before allocating the model or starting DDP.
+    print0("Setting up data loader...")
+    if args.data_dir is None:
+        from nanollama.common import get_base_dir
+        base = get_base_dir()
+        # Preserve the existing Goldie / ClimbMix search order.
+        goldie_merged = os.path.join(base, "data", "goldie_corpus", "merged")
+        if os.path.isdir(goldie_merged) and any(f.endswith(".bin") for f in os.listdir(goldie_merged)):
+            args.data_dir = goldie_merged
+            print0(f"Auto-detected goldie corpus: {args.data_dir}")
+        else:
+            args.data_dir = os.path.join(base, "data", "climbmix")
+    _, rank, _, world_size = get_dist_info()
+    data_loader = DistributedDataLoader(
+        data_dir=args.data_dir,
+        sequence_length=args.max_seq_len,
+        batch_size=args.device_batch_size,
+        rank=rank,
+        world_size=world_size,
+        personality_dir=args.personality_dir,
+        personality_ratio=args.personality_ratio,
+    )
+
     # Initialize compute
     device_type = autodetect_device_type()
     ddp, rank, local_rank, world_size, device = compute_init(device_type)
@@ -200,39 +223,11 @@ def main():
         optimizer.load_state_dict(resumed_optimizer_state)
         print0("Restored optimizer state")
     
-    # Setup data loader
-    print0("Setting up data loader...")
-    if args.data_dir is None:
-        from nanollama.common import get_base_dir
-        base = get_base_dir()
-        # Try goldie merged corpus first, then fineweb
-        goldie_merged = os.path.join(base, "data", "goldie_corpus", "merged")
-        if os.path.exists(goldie_merged) and len([f for f in os.listdir(goldie_merged) if f.endswith(".bin")]) > 0:
-            args.data_dir = goldie_merged
-            print0(f"Auto-detected goldie corpus: {args.data_dir}")
-        else:
-            args.data_dir = os.path.join(base, "data", "climbmix")
-    
     # Calculate gradient accumulation
     tokens_per_batch = args.device_batch_size * args.max_seq_len
     assert args.total_batch_size % (tokens_per_batch * world_size) == 0
     grad_accum_steps = args.total_batch_size // (tokens_per_batch * world_size)
     print0(f"Gradient accumulation steps: {grad_accum_steps}")
-    
-    try:
-        data_loader = DistributedDataLoader(
-            data_dir=args.data_dir,
-            sequence_length=args.max_seq_len,
-            batch_size=args.device_batch_size,
-            rank=rank,
-            world_size=world_size,
-            personality_dir=args.personality_dir,
-            personality_ratio=args.personality_ratio,
-        )
-    except Exception as e:
-        print0(f"Warning: Could not create data loader: {e}")
-        print0("Using dummy data for testing...")
-        data_loader = None
     
     # Auto LR from model dimension
     if args.lr is None:
@@ -271,14 +266,7 @@ def main():
         loss_accum = 0.0
         
         for micro_step in range(grad_accum_steps):
-            # Get batch
-            if data_loader:
-                x, y = data_loader.next_batch()
-            else:
-                # Dummy data for testing
-                x = torch.randint(0, config.vocab_size, (args.device_batch_size, args.max_seq_len))
-                y = torch.randint(0, config.vocab_size, (args.device_batch_size, args.max_seq_len))
-            
+            x, y = data_loader.next_batch()
             x, y = x.to(device), y.to(device)
             
             # Forward

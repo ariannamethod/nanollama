@@ -8,6 +8,29 @@ change. When a new model, backend or training method lands, summarize it
 in the README and link back here for the details. Entries predating this
 log trace the work through the linked commits and run reports.
 
+## 2026-12-24 — Keep held-out tokens out of training
+
+The [loader](nanollama/dataloader.py) now checks both the filename and
+the target of a merged symlink before shuffling. It reserves the split
+labels `val`, `valid`, `validation`, `eval` and `test` as separate fields
+in a filename. This covers `val_0000.bin` and `fineweb_val_0000.bin` while
+keeping legacy `shard_*.bin` files. The same rule applies to personality data.
+
+[Base training](scripts/base_train.py) opens the corpus before compute
+initialization. A missing, empty or validation-only training directory
+stops the run. The random-token fallback is gone.
+
+**Reproduction.** Run `python -m pytest -q tests/test_dataloader.py`.
+All eight [regression cases](tests/test_dataloader.py) failed on `eac5205`
+and passed with the fix. With one sequence per file, both simulated ranks
+read only 11 and 22 across repeated wraps. The validation marker 99 never
+appeared in inputs or targets. A two-step CPU smoke run with an out-of-vocabulary
+validation marker saved a checkpoint. The validation-only run stopped before
+creating one.
+
+**Still open.** Pass `--data-dir` explicitly for FineWeb-Edu. Automatic
+discovery still looks for merged Goldie data and then ClimbMix.
+
 ## 2026-12-24 — The training loader picks up the validation shard
 
 **Reproduced on `f543379`.** [FineWeb-Edu preparation](https://github.com/ariannamethod/nanollama/blob/f543379f6836ef84591c1f641e5a84b6f044431a/data/prepare_fineweb.py#L173-L225)
@@ -23,11 +46,6 @@ defaults to `data/fineweb`. Without `--data-dir`, the [trainer](https://github.c
 looks for merged Goldie shards and then falls back to `data/climbmix`.
 If loader construction raises an exception, the trainer prints a warning
 and [generates random inputs and targets](https://github.com/ariannamethod/nanollama/blob/f543379f6836ef84591c1f641e5a84b6f044431a/scripts/base_train.py#L273-L280).
-
-**Open.** Until these paths are fixed, pass `--data-dir` explicitly, keep
-only training shards in that directory and stop if the dummy-data warning
-appears. A regression test should check the exact train and validation
-file lists and require a missing training corpus to stop before step one.
 
 ## 2026-12-24 — Counting the 89M base before the NoTorch port
 
