@@ -8,6 +8,8 @@
 
 **New here?** Read the [Beginner's Guide](GUIDE.md) — train your first LLM quickly, no ML experience needed.
 
+[NANOLLAMALOG](NANOLLAMALOG.md) — engineering notes, training runs and fixes.
+
 ---
 
 ## What This Is
