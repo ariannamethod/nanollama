@@ -86,3 +86,49 @@ def test_trainer_stops_before_compute_without_training_data(tmp_path, monkeypatc
     monkeypatch.setattr(base_train, "compute_init", lambda *_: pytest.fail("compute started"))
     with pytest.raises(ValueError, match="No training shards"):
         base_train.main()
+
+
+@pytest.mark.parametrize("case", ["fineweb_only", "mixed", "override", "missing", "val_only"])
+def test_nano_corpus_selection(tmp_path, monkeypatch, case):
+    """Exercise the README command up to the first batch, without starting compute."""
+    monkeypatch.setenv("NANOLLAMA_BASE_DIR", str(tmp_path))
+    data = tmp_path / "data"
+    fineweb = data / "fineweb"
+    argv = ["base_train", "--model-size", "nano", "--max-seq-len", "4", "--device-batch-size", "1"]
+
+    if case != "missing":
+        fineweb.mkdir(parents=True)
+        write_shard(fineweb / "val_0000.bin", 99)
+        if case != "val_only":
+            write_shard(fineweb / "train_0000.bin", 11)
+    if case != "fineweb_only":
+        for path in (data / "goldie_corpus" / "merged", data / "climbmix"):
+            path.mkdir(parents=True)
+            write_shard(path / "train_0000.bin", 22)
+    if case == "override":
+        custom = tmp_path / "custom"
+        custom.mkdir()
+        write_shard(custom / "train_0000.bin", 33)
+        argv.extend(["--data-dir", str(custom)])
+
+    monkeypatch.setattr(sys, "argv", argv)
+    monkeypatch.setattr(base_train, "compute_init", lambda *_: pytest.fail("compute started"))
+    if case in ("missing", "val_only"):
+        with pytest.raises(ValueError, match="No training shards") as exc:
+            base_train.main()
+        assert str(fineweb) in str(exc.value)
+        return
+
+    class BatchRead(Exception):
+        pass
+
+    def check_batch(**kwargs):
+        loader = DistributedDataLoader(**kwargs)
+        expected = 33 if case == "override" else 11
+        for batch in loader.next_batch():
+            assert batch.tolist() == [[expected] * 4]
+        raise BatchRead
+
+    monkeypatch.setattr(base_train, "DistributedDataLoader", check_batch)
+    with pytest.raises(BatchRead):
+        base_train.main()
