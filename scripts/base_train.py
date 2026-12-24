@@ -22,7 +22,7 @@ import torch.distributed as dist
 
 from nanollama.llama import Llama, LlamaConfig, get_config_for_depth, get_named_config, NAMED_CONFIGS
 from nanollama.common import (
-    compute_init, compute_cleanup, get_dist_info, print0, print_banner,
+    compute_init, compute_cleanup, get_dist_info, get_fineweb_dir, print0, print_banner,
     autodetect_device_type, get_peak_flops, DummyWandb
 )
 from nanollama.dataloader import DistributedDataLoader
@@ -47,7 +47,8 @@ def parse_args():
     parser.add_argument("--softcap", type=float, default=0.0, help="Logit softcap (0=off, 15=nanochat)")
 
     # Data
-    parser.add_argument("--data-dir", type=str, default=None, help="Training data directory")
+    parser.add_argument("--data-dir", type=str, default=None,
+                       help="Training data directory (nano defaults to FineWeb-Edu in data/fineweb)")
     parser.add_argument("--personality-dir", type=str, default=None, help="Personality data directory")
     parser.add_argument("--personality-ratio", type=float, default=0.0, 
                        help="Ratio of personality data in each batch (0.0 to 1.0)")
@@ -93,17 +94,18 @@ def main():
     args = parse_args()
     
     # Validate training data before allocating the model or starting DDP.
-    print0("Setting up data loader...")
-    if args.data_dir is None:
+    if args.data_dir is None and args.model_size == "nano":
+        args.data_dir = get_fineweb_dir()
+    elif args.data_dir is None:
         from nanollama.common import get_base_dir
         base = get_base_dir()
         # Preserve the existing Goldie / ClimbMix search order.
         goldie_merged = os.path.join(base, "data", "goldie_corpus", "merged")
         if os.path.isdir(goldie_merged) and any(f.endswith(".bin") for f in os.listdir(goldie_merged)):
             args.data_dir = goldie_merged
-            print0(f"Auto-detected goldie corpus: {args.data_dir}")
         else:
             args.data_dir = os.path.join(base, "data", "climbmix")
+    print0(f"Training data directory: {args.data_dir}")
     _, rank, _, world_size = get_dist_info()
     data_loader = DistributedDataLoader(
         data_dir=args.data_dir,

@@ -23,7 +23,7 @@ import tempfile
 import numpy as np
 from tqdm import tqdm
 
-from nanollama.common import get_base_dir, print0
+from nanollama.common import get_base_dir, get_fineweb_dir, print0
 
 
 def train_tokenizer(text_iter, vocab_size: int, output_dir: str):
@@ -94,12 +94,10 @@ def prepare_fineweb(
     """
     from datasets import load_dataset
 
-    base_dir = get_base_dir()
-
     if output_dir is None:
-        output_dir = os.path.join(base_dir, "data", "fineweb")
+        output_dir = get_fineweb_dir()
     if tokenizer_dir is None:
-        tokenizer_dir = os.path.join(base_dir, "tokenizer")
+        tokenizer_dir = os.path.join(get_base_dir(), "tokenizer")
 
     os.makedirs(output_dir, exist_ok=True)
 

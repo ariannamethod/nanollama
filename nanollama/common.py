@@ -59,6 +59,11 @@ def get_base_dir():
     return nanollama_dir
 
 
+def get_fineweb_dir() -> str:
+    """Default shard directory shared by FineWeb-Edu preparation and Nano training."""
+    return os.path.join(get_base_dir(), "data", "fineweb")
+
+
 def download_file_with_lock(url, filename, postprocess_fn=None):
     """
     Downloads a file from a URL to a local path in the base directory.

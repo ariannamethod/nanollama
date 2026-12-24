@@ -8,6 +8,24 @@ change. When a new model, backend or training method lands, summarize it
 in the README and link back here for the details. Entries predating this
 log trace the work through the linked commits and run reports.
 
+## 2026-12-24 — Nano defaults to FineWeb-Edu
+
+[`data.prepare_fineweb`](data/prepare_fineweb.py) and
+[`scripts.base_train --model-size nano`](scripts/base_train.py) now share
+[`get_fineweb_dir()`](nanollama/common.py). Both use `data/fineweb` under
+`NANOLLAMA_BASE_DIR` (default `~/.cache/nanollama`). The trainer prints the
+selected directory. An explicit `--data-dir` still takes priority. If the
+default has no training shards, Nano stops before compute even when other
+corpora are available. Other model sizes keep their previous defaults.
+
+**Check.** Run `python -m pytest -q tests/test_dataloader.py -k nano_corpus_selection`.
+On `3ea98e2`, only the explicit override passed. All five [cases](tests/test_dataloader.py)
+now pass, including a missing FineWeb directory and one with only validation data.
+An offline check used 320 synthetic training documents and a local SentencePiece
+tokenizer. With both Goldie and ClimbMix present, the README command read
+`train_0000.bin` from the preparation directory. The first input sequence and
+its shifted targets matched the file in a 32 × 2,048 batch.
+
 ## 2026-12-24 — Keep held-out tokens out of training
 
 The [loader](nanollama/dataloader.py) now checks both the filename and
@@ -28,8 +46,8 @@ appeared in inputs or targets. A two-step CPU smoke run with an out-of-vocabular
 validation marker saved a checkpoint. The validation-only run stopped before
 creating one.
 
-**Still open.** Pass `--data-dir` explicitly for FineWeb-Edu. Automatic
-discovery still looks for merged Goldie data and then ClimbMix.
+**At the time of this fix**, automatic discovery still selected merged
+Goldie data or ClimbMix. The following change resolved this for Nano.
 
 ## 2026-12-24 — The training loader picks up the validation shard
 
